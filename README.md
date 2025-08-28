@@ -77,27 +77,7 @@ http://localhost:8501
 
 ---
 
-## 📸 Example Screenshots
 
-#### 1. Main Interface (Text + Voice + Image Inputs)
-![Main UI](attached_assets/screenshots/main_ui.png)
-
-#### 2. Image Captioning Output
-![Image Captioning](attached_assets/screenshots/image_captioning.png)
-
-#### 3. Visual Question Answering
-![VQA Example](attached_assets/screenshots/vqa_example.png)
-
-#### 4. Image Search
-![Image Search](attached_assets/screenshots/image_search.png)
-
-#### 5. Voice Interface
-![Voice Interface](attached_assets/screenshots/Voice_interface.png)
-
-#### 6. Text Assist
-![Text Assist](attached_assets/screenshots/Text_assist.png)
-
----
 
 ## 📦 Requirements
 Your `requirements.txt` should contain:
