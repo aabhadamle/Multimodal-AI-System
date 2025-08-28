@@ -1,83 +1,78 @@
-import os
+import io
 import tempfile
-from openai import OpenAI
+import speech_recognition as sr
+from streamlit_mic_recorder import mic_recorder
+from pydub import AudioSegment
+import streamlit as st
 
-# the newest OpenAI model is "gpt-4o" which was released May 13, 2024.
-# do not change this unless explicitly requested by the user
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "your-openai-api-key-here")
-client = OpenAI(api_key=OPENAI_API_KEY)
+def transcribe_audio_bytes(audio_bytes: bytes, mime_type: str) -> str:
+    recognizer = sr.Recognizer()
 
-
-def transcribe_audio(audio_file_path: str) -> str:
-    """
-    Transcribe audio file to text using OpenAI Whisper
-    """
     try:
-        with open(audio_file_path, "rb") as audio_file:
-            response = client.audio.transcriptions.create(
-                model="whisper-1",
-                file=audio_file
-            )
-        return response.text
+        # Save to temp file with correct extension
+        ext = mime_type.split("/")[-1] if mime_type else "wav"
+        with tempfile.NamedTemporaryFile(delete=False, suffix=f".{ext}") as tmp_in:
+            tmp_in.write(audio_bytes)
+            tmp_in.flush()
+            input_path = tmp_in.name
+
+        # Convert to WAV using ffmpeg via pydub
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as tmp_out:
+            try:
+                sound = AudioSegment.from_file(input_path, format=ext)
+            except Exception:
+                # If format detection fails, try raw WAV
+                sound = AudioSegment.from_file(input_path)
+
+            sound.export(tmp_out.name, format="wav")
+            wav_path = tmp_out.name
+
+        # Now pass the WAV file to speech_recognition
+        with sr.AudioFile(wav_path) as source:
+            audio_data = recognizer.record(source)
+
+        return recognizer.recognize_google(audio_data)
+
+    except sr.UnknownValueError:
+        return "❌ Could not understand the audio."
+    except sr.RequestError:
+        return "❌ Could not connect to Google Speech Recognition API."
     except Exception as e:
-        return f"Error transcribing audio: {str(e)}"
+        return f"⚠️ Audio processing error: {e}"
 
 
 def record_audio():
     """
-    Placeholder for audio recording functionality
-    In a full implementation, this would use pyaudio or streamlit-audio-recorder
+    Record audio using streamlit-mic-recorder widget.
+    Returns a dict with keys 'bytes' and 'mime_type' if audio is recorded.
     """
-    # This is a placeholder - actual implementation would require
-    # additional packages like pyaudio for recording
-    # For Streamlit, you'd typically use streamlit-audio-recorder
-    pass
+
+    audio = mic_recorder(
+        start_prompt="🎙️",
+        stop_prompt="⏹️",
+        just_once=True,
+        use_container_width=True
+    )
+    return audio
 
 
-def text_to_speech(text: str, output_path: str = None) -> str:
+def process_voice_command(audio_data: dict) -> dict:
     """
-    Convert text to speech using OpenAI TTS
+    Process a recorded voice command, returning transcription and intent.
     """
-    try:
-        if not output_path:
-            output_path = tempfile.mktemp(suffix=".mp3")
-        
-        response = client.audio.speech.create(
-            model="tts-1",
-            voice="alloy",
-            input=text
-        )
-        
-        response.stream_to_file(output_path)
-        return output_path
-        
-    except Exception as e:
-        return f"Error generating speech: {str(e)}"
+    if not audio_data or "bytes" not in audio_data:
+        return {"error": "No audio data", "text": None, "intent": None}
 
+    transcription = transcribe_audio_bytes(audio_data["bytes"], audio_data.get("mime_type", "audio/wav"))
 
-def process_voice_command(audio_file_path: str) -> dict:
-    """
-    Process voice command by transcribing and analyzing intent
-    """
-    try:
-        # Transcribe audio
-        transcription = transcribe_audio(audio_file_path)
-        
-        if transcription.startswith("Error"):
-            return {"error": transcription, "text": None, "intent": None}
-        
-        # Simple intent analysis (could be enhanced with more sophisticated NLP)
-        intent = "general_chat"
-        if any(word in transcription.lower() for word in ["analyze", "describe", "what", "image"]):
-            intent = "image_analysis"
-        elif any(word in transcription.lower() for word in ["search", "find", "look for"]):
-            intent = "image_search"
-        
-        return {
-            "text": transcription,
-            "intent": intent,
-            "error": None
-        }
-        
-    except Exception as e:
-        return {"error": str(e), "text": None, "intent": None}
+    if transcription.startswith(("❌", "⚠️")):
+        return {"error": transcription, "text": None, "intent": None}
+
+    # Simple intent detection
+    intent = "general_chat"
+    if any(word in transcription.lower() for word in ["analyze", "describe", "what", "image"]):
+        intent = "image_analysis"
+    elif any(word in transcription.lower() for word in ["search", "find", "look for"]):
+        intent = "image_search"
+
+    return {"text": transcription, "intent": intent, "error": None}

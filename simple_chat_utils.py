@@ -1,11 +1,7 @@
-"""
-Simple chat utilities using basic text processing without heavy ML dependencies
-"""
-import base64
-import io
 from PIL import Image
 import requests
 import os
+import ollama
 
 def analyze_text_sentiment(text: str) -> str:
     """
@@ -54,7 +50,23 @@ def generate_simple_caption(image_path: str) -> str:
             
     except Exception as e:
         return f"Unable to analyze image: {str(e)}"
-
+    
+def ollama_output(user_input):
+    # placeholder = st.empty()
+    user_input = [
+    {"role": "user", "content": user_input}
+    ]
+    partial = ""
+    try:
+        for chunk in ollama.chat(model="llama3.2:1b", messages=user_input, stream=True):
+            partial += chunk.get("message", {}).get("content", "")
+            # placeholder.markdown(partial)
+    except Exception as e:
+        partial = f"Ollama error: {e}"
+        # placeholder.error(partial)
+    return partial
+        
+        
 def simple_chat_response(user_message: str, context: list = None) -> str:
     """
     Generate simple responses based on keywords and patterns
@@ -81,6 +93,8 @@ def simple_chat_response(user_message: str, context: list = None) -> str:
     
     # Sentiment analysis
     sentiment = analyze_text_sentiment(user_message)
+    llm_response = ollama_output(user_message)
+    
     sentiment_response = ""
     if sentiment == "positive":
         sentiment_response = "I can sense some positive vibes in your message! "
@@ -89,9 +103,10 @@ def simple_chat_response(user_message: str, context: list = None) -> str:
     
     # Default response with context
     if context and len(context) > 0:
-        return f"{sentiment_response}Based on our conversation, I understand you're asking about: {user_message}. Could you provide more specific details about what you'd like to know?"
+        return f"{sentiment_response}Based on your question :{llm_response}." 
+    # Could you provide more specific details about what you'd like to know?
     
-    return f"{sentiment_response}That's an interesting question! Could you tell me more about what specific information you're looking for?"
+    return f"{sentiment_response}That's an interesting question! {llm_response}." 
 
 def process_image_basic(image_path: str) -> dict:
     """
@@ -157,13 +172,3 @@ def answer_simple_question(image_info: dict, question: str) -> str:
     
     return f"Based on the image information I can see, {image_info.get('description', 'this is an image file')}. You can ask me about its size, format, or basic properties."
 
-def search_images_simple(query: str) -> list:
-    """
-    Simple image search using a free API (Unsplash)
-    """
-    try:
-        # Using Unsplash's free API (no key required for basic search)
-        url = f"https://source.unsplash.com/800x600/?{query.replace(' ', ',')}"
-        return [url]
-    except Exception as e:
-        return []

@@ -6,19 +6,23 @@ import io
 import tempfile
 from datetime import datetime
 import requests
+from multimodal_start import print_query_results
+import numpy as np
+from speech_utils import record_audio, process_voice_command
 
 # Import our simplified utility module
 from simple_chat_utils import (
     simple_chat_response, 
     process_image_basic, 
-    answer_simple_question,
-    search_images_simple
 )
+from blip_utils import (generate_caption, answer_question)
+
+SAVE_DIR = "D:\\CDAC PGDAI\\Final Project\\CogniAssist\\images"
 
 # Page configuration
 st.set_page_config(
     page_title="Multi-Modal AI Assistant",
-    page_icon="🤖",
+    page_icon="multimodalassist",
     layout="wide"
 )
 
@@ -41,7 +45,7 @@ def display_message(message):
                 if message.get("content"):
                     st.write(message["content"])
             elif message["type"] == "voice":
-                st.write(f"🎤 Voice message: {message['content']}")
+                st.write(f"Voice message: {message['content']}")
     else:
         with st.chat_message("assistant"):
             st.write(message["content"])
@@ -74,46 +78,29 @@ def process_uploaded_image(uploaded_file):
             if os.path.exists(temp_path):
                 os.unlink(temp_path)
 
-def handle_audio_upload():
-    """Handle audio file upload (simplified version)"""
-    st.write("🎤 Voice Input (Upload Audio File)")
-    
-    # File upload for audio
-    audio_file = st.file_uploader("Upload an audio file", type=["wav", "mp3", "m4a", "ogg"])
-    if audio_file:
-        st.audio(audio_file.read())
-        st.warning("Note: This is a simplified version. Audio transcription requires additional AI services. For now, please describe what you said in the audio.")
-        
-        # Allow user to type what they said
-        transcription = st.text_input("What did you say in the audio?")
-        return transcription if transcription else None
-    
-    return None
+
 
 def main():
+    st.markdown("""
+    <style>
+    .main .block-container {
+        padding-top: 1rem;
+        max-width: 1100px;
+    }
+    </style>
+    """, unsafe_allow_html=True)
+    
     # Title and description
-    st.title("🤖 Multi-Modal AI Assistant (Open Source)")
-    st.write("Chat with an AI assistant that can process text and analyze images using open-source tools!")
+    st.title("Multi-Modal AI Assistant")
+    st.write("A simple AI assistant that can process text, images, and audio files")
     
     # Information box
-    st.info("""
-    🆓 **Open Source Version Features:**
-    • Text conversations with keyword-based responses
-    • Basic image analysis (size, format, properties)
-    • Simple image search
-    • Audio file playback (transcription requires manual input)
-    • No API keys required!
-    """)
+    st.info("Features: Text conversations, image analysis, audio file support, and image search - all free to use")
     
-    # Sidebar for additional features
+    # Sidebar 
     with st.sidebar:
-        st.header("Features")
-        st.write("✨ Text conversations")
-        st.write("🖼️ Basic image analysis")
-        st.write("🎤 Audio file upload")
-        st.write("🔍 Simple image search")
+        st.header("Controls")
         
-        # Clear conversation button
         if st.button("Clear Conversation"):
             st.session_state.messages = []
             st.session_state.conversation_context = []
@@ -123,28 +110,47 @@ def main():
         # Image search section
         st.header("Image Search")
         search_query = st.text_input("Search for images:")
+        search_query_list = []
+        search_query_list.append(search_query)
         if st.button("Search Images") and search_query:
             with st.spinner("Searching for images..."):
                 try:
-                    image_urls = search_images_simple(search_query)
-                    if image_urls:
+                    # image_urls = search_images_simple(search_query)
+                    image_urls = print_query_results(search_query_list)
+                    
+                    # if image_urls:
+                    if image_urls is not None and len(image_urls) > 0:
                         st.success(f"Found image for '{search_query}'")
-                        for url in image_urls:
-                            st.image(url, caption=f"Search result for: {search_query}", width=200)
+                        image = Image.fromarray(image_urls)
+                        # image.save("output_image.png")
+                        st.image(image, caption=f"Search result for: {search_query}", width=200)
+                        # for url in image_urls:
+                        #     # if url.dtype != np.uint8:
+                        #     #     url = (255 * (url - url.min()) / (url.max() - url.min())).astype(np.uint8)
+                        #     image = Image.fromarray(url)
+                        #     image.save("output_image.png")
+                        #     st.image(image, caption=f"Search result for: {search_query}", width=200)
                     else:
                         st.warning("No images found for that search term.")
                 except Exception as e:
                     st.error(f"Error searching images: {str(e)}")
-
-    # Display chat messages
-    for message in st.session_state.messages:
-        display_message(message)
+                    
+        if st.session_state.messages:
+            st.header("Stats")
+            st.write(f"Messages: {len(st.session_state.messages)}")
+            st.write(f"Your messages: {len([m for m in st.session_state.messages if m['role'] == 'user'])}")
+    if not st.session_state.messages:
+        st.write("Start a conversation by typing a message, uploading an image, or using voice commands.")
+        
+    else:
+        for message in st.session_state.messages:
+            display_message(message)
 
     # Input section
-    st.header("Input")
+    # st.header("")
     
     # Create tabs for different input types
-    text_tab, image_tab, audio_tab = st.tabs(["💬 Text", "🖼️ Image", "🎤 Audio"])
+    text_tab, image_tab, audio_tab = st.tabs(["Text Chat", "Image Analysis", "Voice Input"])
     
     with text_tab:
         # Text input
@@ -197,6 +203,12 @@ def main():
         if uploaded_file:
             # Display uploaded image
             st.image(uploaded_file, caption="Uploaded Image", width=400)
+           
+            # Generate unique filename (timestamp + original name)
+            original_name = uploaded_file.name
+            save_path = os.path.join(SAVE_DIR, f"{original_name}")
+            with open(save_path, "wb") as f:
+                f.write(uploaded_file.getbuffer())
             
             if st.button("Analyze Image"):
                 with st.spinner("Analyzing image..."):
@@ -208,18 +220,18 @@ def main():
                             st.session_state.current_image_info = image_info
                             
                             # Prepare response content
-                            response_content = f"📸 **Image Analysis Results:**\n\n"
-                            response_content += f"**File:** {image_info.get('filename', 'Unknown')}\n"
-                            response_content += f"**Format:** {image_info.get('format', 'Unknown')}\n"
+                            response_content = f"**Image Analysis Results:**\n\n"
+                            # response_content += f"**File:** {image_info.get('filename', 'Unknown')}\n"
+                            # response_content += f"**Format:** {image_info.get('format', 'Unknown')}\n"
                             response_content += f"**Size:** {image_info.get('width', 0)} × {image_info.get('height', 0)} pixels\n"
                             response_content += f"**Aspect Ratio:** {image_info.get('aspect', 'Unknown')}\n"
                             response_content += f"**Color Mode:** {image_info.get('mode', 'Unknown')}\n"
                             response_content += f"**File Size:** {image_info.get('file_size', 0):,} bytes\n\n"
                             response_content += f"**Description:** {image_info.get('description', 'Basic image file')}\n\n"
-                            
+                            response_content += f"**Caption:** {generate_caption(save_path)}\n\n"
                             # If there's a question, answer it
                             if image_question:
-                                answer = answer_simple_question(image_info, image_question)
+                                answer = answer_question(save_path, image_question)
                                 response_content += f"**Your Question:** {image_question}\n"
                                 response_content += f"**Answer:** {answer}\n\n"
                             
@@ -252,43 +264,51 @@ def main():
                 
                 st.rerun()
     
+    
     with audio_tab:
-        # Audio input
-        transcription = handle_audio_upload()
-        
-        if transcription:
-            # Add voice message
-            st.session_state.messages.append({
-                "role": "user",
-                "type": "voice",
-                "content": transcription,
-                "timestamp": datetime.now()
-            })
-            
-            # Generate AI response
-            with st.spinner("Processing voice input..."):
-                try:
-                    context = st.session_state.conversation_context.copy()
-                    if st.session_state.current_image_info:
-                        context.append(f"Current image: {st.session_state.current_image_info.get('description', '')}")
-                    
-                    response = simple_chat_response(transcription, context)
-                    
-                    st.session_state.messages.append({
-                        "role": "assistant",
-                        "type": "text",
-                        "content": response,
-                        "timestamp": datetime.now()
-                    })
-                    
-                    # Update conversation context
-                    st.session_state.conversation_context.append(f"User (voice): {transcription}")
-                    st.session_state.conversation_context.append(f"Assistant: {response}")
-                
-                except Exception as e:
-                    st.error(f"Error processing voice input: {str(e)}")
-            
-            st.rerun()
+        audio_data = record_audio()
+
+        if audio_data:
+            st.info("Transcribing your voice...")
+            result = process_voice_command(audio_data)
+
+            if result["error"]:
+                st.error(result["error"])
+            else:
+                transcription = result["text"]
+
+                # Store voice message in chat
+                st.session_state.messages.append({
+                    "role": "user",
+                    "type": "voice",
+                    "content": transcription,
+                    "timestamp": datetime.now()
+                })
+
+                # Generate AI response
+                with st.spinner("Processing voice input..."):
+                    try:
+                        context = st.session_state.conversation_context.copy()
+                        if st.session_state.current_image_info:
+                            context.append(f"Current image: {st.session_state.current_image_info.get('description', '')}")
+
+                        response = simple_chat_response(transcription, context)
+
+                        st.session_state.messages.append({
+                            "role": "assistant",
+                            "type": "text",
+                            "content": response,
+                            "timestamp": datetime.now()
+                        })
+
+                        # Update conversation context
+                        st.session_state.conversation_context.append(f"User (voice): {transcription}")
+                        st.session_state.conversation_context.append(f"Assistant: {response}")
+
+                    except Exception as e:
+                        st.error(f"Error processing voice input: {str(e)}")
+
+                st.rerun()
 
 if __name__ == "__main__":
     main()
